@@ -1,18 +1,5 @@
 """
-Trading Environment Package
+Environment utilities package.
 
-Provides Gymnasium-compatible environment for RL trading agents.
+The trading environment exports have been simplified and the specialized implementation has been removed.
 """
-
-from .trading_env import TradingEnv
-from .actions import TradingAction
-from .indicators import RSI, SMA, calculate_features, normalize_features
-
-__all__ = [
-    "TradingEnv",
-    "TradingAction",
-    "RSI",
-    "SMA",
-    "calculate_features",
-    "normalize_features",
-]

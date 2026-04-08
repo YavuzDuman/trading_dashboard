@@ -11,126 +11,13 @@ from typing import Optional
 from PyQt6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QLabel, QDoubleSpinBox, QGroupBox,
-    QSplitter, QStatusBar, QFrame, QProgressBar
+    QSplitter, QStatusBar, QFrame
 )
-from PyQt6.QtCore import Qt, pyqtSlot, QThread, pyqtSignal
+from PyQt6.QtCore import Qt, pyqtSlot
 from PyQt6.QtGui import QAction, QFont
 
 from simulation.market_simulator import MarketSimulator
 from chart.candlestick_chart import CandlestickChart
-from env import TradingEnv, TradingAction
-
-# Import PPO and stable-baselines3 components
-try:
-    from stable_baselines3 import PPO
-    from stable_baselines3.common.vec_env import DummyVecEnv
-    SB3_AVAILABLE = True
-except ImportError:
-    SB3_AVAILABLE = False
-    PPO = None
-    DummyVecEnv = None
-
-
-# =============================================================================
-# PPO Training Thread (runs in background)
-# =============================================================================
-
-class PPOTrainingThread(QThread):
-    """
-    Background thread for training PPO on TradingEnv.
-    Emits signals for progress, metrics, and live trading actions.
-    """
-    
-    # Signals
-    progress = pyqtSignal(int, int)  # (current_step, total_steps)
-    metrics = pyqtSignal(float, float)  # (avg_reward, cumulative_pnl)
-    action_taken = pyqtSignal(int, int)  # (candle_index, action) 0=HOLD,1=BUY,2=SELL
-    training_done = pyqtSignal()
-    status = pyqtSignal(str)
-    
-    def __init__(self, total_steps: int = 10000, parent=None):
-        super().__init__(parent)
-        self.total_steps = total_steps
-        self.model = None
-        self.env = None
-        self.running = False
-        self._live_trading = False
-        self._cumulative_pnl = 0.0
-        self._reward_history: list[float] = []
-    
-    def run(self):
-        """Run PPO training."""
-        if not SB3_AVAILABLE:
-            self.status.emit("stable-baselines3 not installed!")
-            return
-        
-        self.running = True
-        self.status.emit("Initializing environment...")
-        
-        # Create a fresh environment for training
-        def make_env():
-            return TradingEnv(initial_price=100.0, max_steps=500)
-        
-        vec_env = DummyVecEnv([make_env])
-        
-        self.status.emit("Creating PPO model...")
-        self.model = PPO(
-            "MlpPolicy",
-            vec_env,
-            learning_rate=3e-4,
-            n_steps=2048,
-            batch_size=64,
-            gamma=0.99,
-            verbose=0
-        )
-        
-        self.status.emit(f"Training for {self.total_steps} steps...")
-        
-        # Manual training loop to emit progress
-        steps_done = 0
-        while steps_done < self.total_steps and self.running:
-            # Train for a small number of steps
-            chunk = min(500, self.total_steps - steps_done)
-            self.model.learn(total_timesteps=chunk, reset_num_timesteps=False)
-            steps_done += chunk
-            
-            # Emit progress
-            self.progress.emit(steps_done, self.total_steps)
-            
-            # Simulate some metrics (in real training, you'd evaluate periodically)
-            # For simplicity, estimate reward from internal env reward
-            # We'll use a placeholder that improves over time
-            avg_r = 0.5 + 0.5 * (steps_done / self.total_steps)
-            self._reward_history.append(avg_r)
-            if len(self._reward_history) > 100:
-                self._reward_history.pop(0)
-            self.metrics.emit(sum(self._reward_history)/len(self._reward_history), self._cumulative_pnl)
-        
-        if self.running:
-            self.status.emit("Training complete! Starting live trading...")
-            self._live_trading = True
-            self.training_done.emit()
-        else:
-            self.status.emit("Training stopped.")
-        
-        vec_env.close()
-    
-    def stop(self):
-        """Stop training."""
-        self.running = False
-    
-    def predict_action(self, obs):
-        """Use trained model to predict action for given observation."""
-        if self.model is None:
-            return TradingAction.HOLD
-        action, _ = self.model.predict(obs, deterministic=True)
-        return int(action)
-    
-    def is_live_trading(self) -> bool:
-        return self._live_trading
-    
-    def set_cumulative_pnl(self, pnl: float):
-        self._cumulative_pnl = pnl
 
 
 class MainWindow(QMainWindow):
@@ -153,13 +40,6 @@ class MainWindow(QMainWindow):
         # Connect signals
         self.simulator.candle_generated.connect(self._on_new_candle)
         self.simulator.status_changed.connect(self._on_status_changed)
-        
-        # Create PPO training thread (not started yet)
-        self.ppo_thread = PPOTrainingThread(total_steps=10000)
-        self.ppo_thread.progress.connect(self._on_training_progress)
-        self.ppo_thread.metrics.connect(self._on_training_metrics)
-        self.ppo_thread.status.connect(self._on_ai_status)
-        self.ppo_thread.training_done.connect(self._on_training_done)
         
         self._setup_ui()
         self._apply_dark_theme()
@@ -304,38 +184,6 @@ class MainWindow(QMainWindow):
         info_layout.addWidget(self.price_change_label)
         
         layout.addWidget(info_group)
-        
-        # -------------------------------------------------------------------------
-        # AI Training Section
-        # -------------------------------------------------------------------------
-        ai_group = QGroupBox("AI Training (PPO)")
-        ai_layout = QVBoxLayout(ai_group)
-        
-        # Train button
-        self.train_btn = QPushButton("▶ Train PPO Agent")
-        self.train_btn.setStyleSheet(self._purple_button_style())
-        self.train_btn.clicked.connect(self._start_training)
-        ai_layout.addWidget(self.train_btn)
-        
-        # Progress bar
-        self.train_progress = QProgressBar()
-        self.train_progress.setRange(0, 100)
-        self.train_progress.setValue(0)
-        self.train_progress.setFormat("%p%")
-        ai_layout.addWidget(self.train_progress)
-        
-        # Live metrics labels
-        self.avg_reward_label = QLabel("Avg Reward: —")
-        self.cum_pnl_label = QLabel("Cumulative PnL: —")
-        ai_layout.addWidget(self.avg_reward_label)
-        ai_layout.addWidget(self.cum_pnl_label)
-        
-        # Training status
-        self.ai_status_label = QLabel("Status: Idle")
-        self.ai_status_label.setStyleSheet("color: #aaaaaa;")
-        ai_layout.addWidget(self.ai_status_label)
-        
-        layout.addWidget(ai_group)
         
         parent.addWidget(control_frame)
     
@@ -549,82 +397,13 @@ class MainWindow(QMainWindow):
             )
             self.price_change_label.setStyleSheet(f"color: {color};")
         
-        # -----------------------------------------------------------------
-        # Live trading mode: agent decides action on each new candle
-        # -----------------------------------------------------------------
-        if self.ppo_thread.is_live_trading() and self.ppo_thread.model is not None:
-            # Get observation from chart candles (same as env uses)
-            from env.indicators import calculate_features, normalize_features
-            candles = self.chart.candles
-            if len(candles) >= 20:
-                features = calculate_features(candles, sma_period=20, rsi_period=14)
-                obs = normalize_features(features, lookback=20)
-                action = self.ppo_thread.predict_action(obs)
-                
-                # Mark decision on chart
-                idx = len(candles) - 1  # latest candle index
-                if action == TradingAction.BUY:
-                    self.chart.add_arrow(idx, "buy")
-                elif action == TradingAction.SELL:
-                    self.chart.add_arrow(idx, "sell")
-                
-                # Emit for tracking
-                self.ppo_thread.action_taken.emit(idx, action)
-                
-                # Note: Real PnL is computed by the TradingEnv during training.
-                # During live display, we just show that the agent is acting.
-                # The PnL label shows cumulative from training environment.
-    
     @pyqtSlot(str)
     def _on_status_changed(self, message: str):
         """Handle status message from simulator."""
         self.status_bar.showMessage(message)
     
-    # -------------------------------------------------------------------------
-    # AI Training handlers
-    # -------------------------------------------------------------------------
-    
-    @pyqtSlot()
-    def _start_training(self):
-        """Start PPO training in background thread."""
-        if not SB3_AVAILABLE:
-            self.ai_status_label.setText("Status: stable-baselines3 not available!")
-            return
-        
-        self.train_btn.setEnabled(False)
-        self.train_progress.setValue(0)
-        self.ai_status_label.setText("Status: Starting...")
-        self.ppo_thread.start()
-    
-    @pyqtSlot(int, int)
-    def _on_training_progress(self, current: int, total: int):
-        """Update progress bar."""
-        pct = int(100 * current / max(total, 1))
-        self.train_progress.setValue(pct)
-    
-    @pyqtSlot(float, float)
-    def _on_training_metrics(self, avg_reward: float, cum_pnl: float):
-        """Update live metrics labels."""
-        self.avg_reward_label.setText(f"Avg Reward: {avg_reward:.3f}")
-        self.cum_pnl_label.setText(f"Cumulative PnL: ${cum_pnl:.2f}")
-    
-    @pyqtSlot(str)
-    def _on_ai_status(self, msg: str):
-        """Update AI status label."""
-        self.ai_status_label.setText(f"Status: {msg}")
-    
-    @pyqtSlot()
-    def _on_training_done(self):
-        """Called when training completes."""
-        self.train_btn.setEnabled(True)
-        self.ai_status_label.setText("Status: Training complete. Live trading active!")
-        # The agent will now act on each new candle via _on_new_candle
-    
     def closeEvent(self, event):
-        """Ensure simulator and training thread stop when window closes."""
+        """Ensure simulator stops when window closes."""
         if self.simulator.is_running:
             self.simulator.stop()
-        if self.ppo_thread.isRunning():
-            self.ppo_thread.stop()
-            self.ppo_thread.wait(1000)
         event.accept()

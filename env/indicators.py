@@ -1,7 +1,7 @@
 """
 Technical Indicators Module
 
-Provides RSI, SMA, and normalized feature calculation for RL agents.
+Provides RSI, SMA, and normalized feature calculation for trading analysis.
 All features are designed to be stationary and bounded where possible.
 """
 
@@ -93,7 +93,7 @@ def RSI(prices: List[float], period: int = 14) -> List[Optional[float]]:
 
 
 # =============================================================================
-# Feature Calculation (for RL state)
+# Feature Calculation
 # =============================================================================
 
 def calculate_features(
@@ -133,8 +133,8 @@ def calculate_features(
 
 def normalize_features(features: dict, lookback: int = 20) -> np.ndarray:
     """
-    Normalize features into a bounded state vector for RL agent.
-    
+    Normalize features into a bounded state vector for trading analysis.
+
     Normalization strategy:
         - RSI: divide by 100 → [0, 1]
         - SMA ratio: price / SMA → typically [0.9, 1.1], clip to [0.5, 1.5]

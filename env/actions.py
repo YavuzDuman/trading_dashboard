@@ -1,7 +1,7 @@
 """
 Modular TradingAction class for Hold, Buy, Sell actions.
 
-This class defines discrete actions for a trading RL agent.
+This class defines discrete actions for a trading strategy.
 It can be extended for more complex action spaces (e.g., position sizing).
 """
 

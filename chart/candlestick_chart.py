@@ -9,10 +9,53 @@ import pyqtgraph as pg
 from PyQt6.QtWidgets import QWidget, QVBoxLayout
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
-import numpy as np
 
 from data.candle import Candle
-from env.indicators import SMA, RSI
+
+
+def SMA(prices: List[float], period: int) -> List[Optional[float]]:
+    """Compute Simple Moving Average over a period."""
+    if len(prices) < period:
+        return [None] * len(prices)
+    result: List[Optional[float]] = [None] * (period - 1)
+    for i in range(period - 1, len(prices)):
+        window = prices[i - period + 1 : i + 1]
+        result.append(sum(window) / period)
+    return result
+
+
+def RSI(prices: List[float], period: int = 14) -> List[Optional[float]]:
+    """Compute Relative Strength Index (RSI) values."""
+    if len(prices) < period + 1:
+        return [None] * len(prices)
+
+    gains: List[float] = []
+    losses: List[float] = []
+    for i in range(1, len(prices)):
+        change = prices[i] - prices[i - 1]
+        gains.append(max(change, 0.0))
+        losses.append(max(-change, 0.0))
+
+    result: List[Optional[float]] = [None] * period
+    avg_gain = sum(gains[:period]) / period
+    avg_loss = sum(losses[:period]) / period
+
+    if avg_loss == 0.0:
+        result.append(100.0)
+    else:
+        rs = avg_gain / avg_loss
+        result.append(100.0 - (100.0 / (1.0 + rs)))
+
+    for i in range(period, len(gains)):
+        avg_gain = (avg_gain * (period - 1) + gains[i]) / period
+        avg_loss = (avg_loss * (period - 1) + losses[i]) / period
+        if avg_loss == 0.0:
+            result.append(100.0)
+        else:
+            rs = avg_gain / avg_loss
+            result.append(100.0 - (100.0 / (1.0 + rs)))
+
+    return result
 
 
 class CandlestickChart(QWidget):
