@@ -2,7 +2,7 @@
 UI layer: Main trading dashboard window with dark theme.
 
 Layout:
-- Left panel: Controls (start/stop market, settings)
+- Left panel: Controls (start/stop market, GBM settings)
 - Right panel: Candlestick chart
 """
 
@@ -14,7 +14,7 @@ from PyQt6.QtWidgets import (
     QSplitter, QStatusBar, QFrame
 )
 from PyQt6.QtCore import Qt, pyqtSlot
-from PyQt6.QtGui import QAction, QFont
+from PyQt6.QtGui import QFont
 
 from simulation.market_simulator import MarketSimulator
 from chart.candlestick_chart import CandlestickChart
@@ -22,111 +22,97 @@ from chart.candlestick_chart import CandlestickChart
 
 class MainWindow(QMainWindow):
     """Main trading dashboard window."""
-    
+
     def __init__(self, parent: Optional[QWidget] = None):
         super().__init__(parent)
-        
-        self.setWindowTitle("Trading Dashboard - Market Simulator")
+
+        self.setWindowTitle("GBM Market Simulator")
         self.setGeometry(100, 100, 1200, 700)
-        
-        # Create the market simulator
+
         self.simulator = MarketSimulator(
             initial_price=100.0,
             drift=0.0001,
             volatility=0.002,
             candle_interval_seconds=1
         )
-        
-        # Connect signals
+
         self.simulator.candle_generated.connect(self._on_new_candle)
         self.simulator.status_changed.connect(self._on_status_changed)
-        
+
         self._setup_ui()
         self._apply_dark_theme()
-    
+
     def _setup_ui(self):
         """Setup the main UI layout."""
         central_widget = QWidget()
         self.setCentralWidget(central_widget)
-        
+
         main_layout = QHBoxLayout(central_widget)
         main_layout.setContentsMargins(10, 10, 10, 10)
         main_layout.setSpacing(10)
-        
-        # Splitter for resizable panels
+
         splitter = QSplitter(Qt.Orientation.Horizontal)
         main_layout.addWidget(splitter)
-        
-        # Left panel: Controls
+
         self._create_control_panel(splitter)
-        
-        # Right panel: Chart
         self._create_chart_panel(splitter)
-        
-        # Set splitter proportions (left 1/4, right 3/4)
+
         splitter.setSizes([300, 900])
-        
-        # Status bar
+
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
         self.status_bar.showMessage("Market: Stopped")
-    
+
     def _create_control_panel(self, parent: QSplitter):
-        """Create the left control panel with buttons and settings."""
+        """Create the left control panel with buttons and GBM settings."""
         control_frame = QFrame()
         control_frame.setFrameShape(QFrame.Shape.StyledPanel)
         control_frame.setMinimumWidth(250)
-        
+
         layout = QVBoxLayout(control_frame)
         layout.setContentsMargins(15, 15, 15, 15)
         layout.setSpacing(15)
-        
-        # Title
+
         title = QLabel("Market Controls")
         title_font = QFont("Arial", 14, QFont.Weight.Bold)
         title.setFont(title_font)
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(title)
-        
-        # Market status label
+
         self.status_label = QLabel("● Stopped")
         self.status_label.setStyleSheet("color: #ff4444; font-weight: bold;")
         self.status_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.status_label)
-        
-        # Control buttons
+
         btn_layout = QVBoxLayout()
         btn_layout.setSpacing(10)
-        
+
         self.start_btn = QPushButton("▶ Start Market")
         self.start_btn.setStyleSheet(self._green_button_style())
         self.start_btn.clicked.connect(self._start_market)
         btn_layout.addWidget(self.start_btn)
-        
+
         self.stop_btn = QPushButton("⏹ Stop Market")
         self.stop_btn.setStyleSheet(self._red_button_style())
         self.stop_btn.clicked.connect(self._stop_market)
         self.stop_btn.setEnabled(False)
         btn_layout.addWidget(self.stop_btn)
-        
+
         self.reset_btn = QPushButton("⟳ Reset")
         self.reset_btn.setStyleSheet(self._gray_button_style())
         self.reset_btn.clicked.connect(self._reset_market)
         btn_layout.addWidget(self.reset_btn)
-        
+
         layout.addLayout(btn_layout)
-        
-        # Separator
+
         separator = QFrame()
         separator.setFrameShape(QFrame.Shape.HLine)
         separator.setFrameShadow(QFrame.Shadow.Sunken)
         layout.addWidget(separator)
-        
-        # Settings group
-        settings_group = QGroupBox("Simulation Settings")
+
+        settings_group = QGroupBox("GBM Settings")
         settings_layout = QVBoxLayout(settings_group)
-        
-        # Initial price
+
         price_layout = QHBoxLayout()
         price_label = QLabel("Initial Price:")
         self.price_spin = QDoubleSpinBox()
@@ -137,8 +123,7 @@ class MainWindow(QMainWindow):
         price_layout.addWidget(price_label)
         price_layout.addWidget(self.price_spin)
         settings_layout.addLayout(price_layout)
-        
-        # Drift (expected return)
+
         drift_layout = QHBoxLayout()
         drift_label = QLabel("Drift (μ):")
         self.drift_spin = QDoubleSpinBox()
@@ -149,8 +134,7 @@ class MainWindow(QMainWindow):
         drift_layout.addWidget(drift_label)
         drift_layout.addWidget(self.drift_spin)
         settings_layout.addLayout(drift_layout)
-        
-        # Volatility
+
         vol_layout = QHBoxLayout()
         vol_label = QLabel("Volatility (σ):")
         self.vol_spin = QDoubleSpinBox()
@@ -161,46 +145,43 @@ class MainWindow(QMainWindow):
         vol_layout.addWidget(vol_label)
         vol_layout.addWidget(self.vol_spin)
         settings_layout.addLayout(vol_layout)
-        
-        # Update settings button
+
         self.apply_settings_btn = QPushButton("Apply Settings")
         self.apply_settings_btn.setStyleSheet(self._blue_button_style())
         self.apply_settings_btn.clicked.connect(self._apply_settings)
         settings_layout.addWidget(self.apply_settings_btn)
-        
+
         layout.addWidget(settings_group)
-        
-        # Last price info
+
         layout.addStretch()
-        
+
         info_group = QGroupBox("Market Info")
         info_layout = QVBoxLayout(info_group)
-        
+
         self.last_price_label = QLabel("Last Price: —")
         self.last_price_label.setStyleSheet("font-size: 16px; font-weight: bold;")
         info_layout.addWidget(self.last_price_label)
-        
+
         self.price_change_label = QLabel("Change: —")
         info_layout.addWidget(self.price_change_label)
-        
+
         layout.addWidget(info_group)
-        
+
         parent.addWidget(control_frame)
-    
+
     def _create_chart_panel(self, parent: QSplitter):
         """Create the right panel with the candlestick chart."""
         chart_frame = QFrame()
         chart_frame.setFrameShape(QFrame.Shape.StyledPanel)
-        
+
         layout = QVBoxLayout(chart_frame)
         layout.setContentsMargins(5, 5, 5, 5)
-        
-        # Chart widget
+
         self.chart = CandlestickChart(max_candles=200)
         layout.addWidget(self.chart)
-        
+
         parent.addWidget(chart_frame)
-    
+
     def _apply_dark_theme(self):
         """Apply dark theme to the main window."""
         dark_style = """
@@ -254,7 +235,7 @@ class MainWindow(QMainWindow):
             }
         """
         self.setStyleSheet(dark_style)
-    
+
     def _green_button_style(self) -> str:
         return """
             QPushButton {
@@ -265,7 +246,7 @@ class MainWindow(QMainWindow):
                 background-color: #388e3c;
             }
         """
-    
+
     def _red_button_style(self) -> str:
         return """
             QPushButton {
@@ -276,7 +257,7 @@ class MainWindow(QMainWindow):
                 background-color: #e53935;
             }
         """
-    
+
     def _gray_button_style(self) -> str:
         return """
             QPushButton {
@@ -287,7 +268,7 @@ class MainWindow(QMainWindow):
                 background-color: #616161;
             }
         """
-    
+
     def _blue_button_style(self) -> str:
         return """
             QPushButton {
@@ -298,22 +279,7 @@ class MainWindow(QMainWindow):
                 background-color: #1976d2;
             }
         """
-    
-    def _purple_button_style(self) -> str:
-        return """
-            QPushButton {
-                background-color: #6a1b9a;
-                color: white;
-            }
-            QPushButton:hover {
-                background-color: #8e24aa;
-            }
-            QPushButton:disabled {
-                background-color: #4a148c;
-                color: #999999;
-            }
-        """
-    
+
     @pyqtSlot()
     def _start_market(self):
         """Start the market simulation."""
@@ -323,7 +289,7 @@ class MainWindow(QMainWindow):
             self.stop_btn.setEnabled(True)
             self.status_label.setText("● Running")
             self.status_label.setStyleSheet("color: #00ff88; font-weight: bold;")
-    
+
     @pyqtSlot()
     def _stop_market(self):
         """Stop the market simulation."""
@@ -333,59 +299,52 @@ class MainWindow(QMainWindow):
             self.stop_btn.setEnabled(False)
             self.status_label.setText("● Stopped")
             self.status_label.setStyleSheet("color: #ff4444; font-weight: bold;")
-    
+
     @pyqtSlot()
     def _reset_market(self):
         """Reset the market and chart."""
         was_running = self.simulator.is_running
         if was_running:
             self.simulator.stop()
-        
-        # Reset simulator
+
         initial_price = self.price_spin.value()
         self.simulator.reset(initial_price)
-        
-        # Clear chart
         self.chart.clear()
-        
-        # Reset info labels
+
         self.last_price_label.setText("Last Price: —")
         self.price_change_label.setText("Change: —")
-        
+
         if was_running:
             self.simulator.start()
-    
+
     @pyqtSlot()
     def _apply_settings(self):
-        """Apply new simulation settings."""
+        """Apply new GBM simulation settings."""
         was_running = self.simulator.is_running
         if was_running:
             self.simulator.stop()
-        
-        # Update simulator parameters
+
         self.simulator.initial_price = self.price_spin.value()
         self.simulator.drift = self.drift_spin.value()
         self.simulator.volatility = self.vol_spin.value()
-        
-        # Reset with new initial price
+
         self.simulator.reset(self.price_spin.value())
         self.chart.clear()
-        
+
         self.last_price_label.setText("Last Price: —")
         self.price_change_label.setText("Change: —")
-        
+
         if was_running:
             self.simulator.start()
-    
+
     @pyqtSlot(object)
     def _on_new_candle(self, candle):
         """Handle new candle from simulator."""
         self.chart.add_candle(candle)
-        
-        # Update price info
+
         last_price = candle.close
         self.last_price_label.setText(f"Last Price: ${last_price:.2f}")
-        
+
         if len(self.chart.candles) > 1:
             prev_close = self.chart.candles[-2].close
             change = last_price - prev_close
@@ -396,12 +355,12 @@ class MainWindow(QMainWindow):
                 f"Change: {sign}{change:.2f} ({sign}{pct:.2f}%)"
             )
             self.price_change_label.setStyleSheet(f"color: {color};")
-        
+
     @pyqtSlot(str)
     def _on_status_changed(self, message: str):
         """Handle status message from simulator."""
         self.status_bar.showMessage(message)
-    
+
     def closeEvent(self, event):
         """Ensure simulator stops when window closes."""
         if self.simulator.is_running:
